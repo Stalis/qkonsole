@@ -28,6 +28,7 @@ namespace Stalis.QKonsole
         [Header("Console")]
         [SerializeField] private bool useDefaultHotkey = true;
         [SerializeField] private Key toggleKey = Key.Backquote;
+        [SerializeField] private bool unlockCursorWhenOpen = true;
         [SerializeField] [Min(16)] private int bufferSize = 256;
         [SerializeField] private bool mirrorUnityLogs = true;
         [SerializeField] private string welcomeMessage = "QKonsole ready. Type 'help' for commands.";
@@ -38,6 +39,8 @@ namespace Stalis.QKonsole
         private ScrollView _logScrollView;
         private VisualElement _logContainer;
         private TextField _inputField;
+        private VisualElement _textInputElement;
+        private IVisualElementScheduledItem _focusSchedule;
 
         private CommandLog _log;
         private CommandShell _shell;
@@ -48,7 +51,12 @@ namespace Stalis.QKonsole
         private int _renderedLogVersion = -1;
         private bool _suppressNextBackquoteChar;
         private bool _pendingScrollToBottom;
+        private bool _hasSavedCursorState;
+        private CursorLockMode _savedCursorLockState;
+        private bool _savedCursorVisible;
         private QKonsoleState _state = QKonsoleState.Closed;
+
+        public event Action<QKonsoleState> OnStateChanged;
 
         public VisualElement Root { get; private set; }
         public QKonsoleState State => _state;
@@ -58,6 +66,12 @@ namespace Stalis.QKonsole
         {
             get => useDefaultHotkey;
             set => useDefaultHotkey = value;
+        }
+
+        public bool UnlockCursorWhenOpen
+        {
+            get => unlockCursorWhenOpen;
+            set => unlockCursorWhenOpen = value;
         }
         public CommandLog Buffer
         {
@@ -117,6 +131,12 @@ namespace Stalis.QKonsole
 
         private void OnDisable()
         {
+            _focusSchedule?.Pause();
+            _focusSchedule = null;
+
+            if (_hasSavedCursorState)
+                RestoreCursorState();
+
             if (_panelRenderer)
                 _panelRenderer.UnregisterUIReloadCallback(OnUIReload);
 
@@ -229,14 +249,24 @@ namespace Stalis.QKonsole
             if (_state == newState)
                 return;
 
+            bool wasOpen = _state != QKonsoleState.Closed;
             _state = newState;
+            bool isOpen = _state != QKonsoleState.Closed;
 
-            if (_state == QKonsoleState.Closed)
+            if (!isOpen)
                 _suppressNextBackquoteChar = false;
+
+            if (unlockCursorWhenOpen && Application.isPlaying)
+            {
+                if (isOpen && !wasOpen)
+                    SaveAndUnlockCursor();
+                else if (!isOpen && wasOpen)
+                    RestoreCursorState();
+            }
 
             ApplyStateVisuals();
 
-            if (_state != QKonsoleState.Closed)
+            if (isOpen)
             {
                 _history.ResetCursor();
                 RefreshLogView();
@@ -245,8 +275,11 @@ namespace Stalis.QKonsole
             }
             else
             {
-                _inputField?.Blur();
+                _focusSchedule?.Pause();
+                ClearConsoleFocus();
             }
+
+            OnStateChanged?.Invoke(_state);
         }
 
         public void ExecuteLine(string line)
@@ -291,6 +324,7 @@ namespace Stalis.QKonsole
                 _logScrollView = null;
                 _logContainer = null;
                 _inputField = null;
+                _textInputElement = null;
                 return;
             }
 
@@ -299,6 +333,7 @@ namespace Stalis.QKonsole
             _logScrollView = Root.Q<ScrollView>("console-log-scroll");
             _logContainer = Root.Q<VisualElement>("console-log-container");
             _inputField = Root.Q<TextField>("console-input");
+            _textInputElement = _inputField?.Q("unity-text-input");
 
             BindInputCallbacks();
             _renderedLogVersion = -1;
@@ -450,7 +485,58 @@ namespace Stalis.QKonsole
             target.EnableInClassList(FullClassName, isFull);
 
             if (_consolePanel != null)
+            {
+                _consolePanel.SetEnabled(isOpen);
                 _consolePanel.pickingMode = isOpen ? PickingMode.Position : PickingMode.Ignore;
+            }
+
+            if (_inputField != null)
+            {
+                _inputField.SetEnabled(isOpen);
+                _inputField.focusable = isOpen;
+            }
+
+            if (_textInputElement != null)
+                _textInputElement.focusable = isOpen;
+
+            if (!isOpen)
+                ClearConsoleFocus();
+        }
+
+        private void ClearConsoleFocus()
+        {
+            _textInputElement?.Blur();
+            _inputField?.Blur();
+
+            if (Root?.focusController?.focusedElement is VisualElement focused)
+            {
+                var scope = _consoleRoot ?? Root;
+                if (focused == scope || scope.Contains(focused))
+                    focused.Blur();
+            }
+        }
+
+        private void SaveAndUnlockCursor()
+        {
+            if (!_hasSavedCursorState)
+            {
+                _savedCursorLockState = UnityEngine.Cursor.lockState;
+                _savedCursorVisible = UnityEngine.Cursor.visible;
+                _hasSavedCursorState = true;
+            }
+
+            UnityEngine.Cursor.lockState = CursorLockMode.None;
+            UnityEngine.Cursor.visible = true;
+        }
+
+        private void RestoreCursorState()
+        {
+            if (!_hasSavedCursorState)
+                return;
+
+            UnityEngine.Cursor.lockState = _savedCursorLockState;
+            UnityEngine.Cursor.visible = _savedCursorVisible;
+            _hasSavedCursorState = false;
         }
 
         private void FocusInputDeferred()
@@ -458,7 +544,8 @@ namespace Stalis.QKonsole
             if (_inputField == null)
                 return;
 
-            _inputField.schedule.Execute(() =>
+            _focusSchedule?.Pause();
+            _focusSchedule = _inputField.schedule.Execute(() =>
             {
                 if (_state == QKonsoleState.Closed || _inputField == null)
                     return;
@@ -470,6 +557,13 @@ namespace Stalis.QKonsole
 
         private void OnInputValueChanged(ChangeEvent<string> evt)
         {
+            if (_state == QKonsoleState.Closed)
+            {
+                if (_inputField != null && evt.newValue != evt.previousValue)
+                    _inputField.SetValueWithoutNotify(evt.previousValue);
+                return;
+            }
+
             if (!_suppressNextBackquoteChar)
                 return;
 
@@ -485,9 +579,13 @@ namespace Stalis.QKonsole
         private void OnInputKeyDown(KeyDownEvent evt)
         {
             if (_state == QKonsoleState.Closed)
+            {
+                evt.StopPropagation();
+                ClearConsoleFocus();
                 return;
+            }
 
-            if (evt.keyCode == KeyCode.BackQuote)
+            if (useDefaultHotkey && toggleKey == Key.Backquote && evt.keyCode == KeyCode.BackQuote)
             {
                 evt.StopPropagation();
                 evt.StopImmediatePropagation();

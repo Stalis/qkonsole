@@ -119,6 +119,9 @@ namespace Stalis.QKonsole.Editor.Tests
             try
             {
                 var console = go.AddComponent<QKonsoleController>();
+                var observed = new System.Collections.Generic.List<QKonsoleState>();
+                console.OnStateChanged += observed.Add;
+
                 Assert.IsTrue(console.UseDefaultHotkey);
                 console.UseDefaultHotkey = false;
                 Assert.IsFalse(console.UseDefaultHotkey);
@@ -140,6 +143,10 @@ namespace Stalis.QKonsole.Editor.Tests
 
                 console.Close();
                 Assert.IsFalse(console.IsOpen);
+
+                CollectionAssert.AreEqual(
+                    new[] { QKonsoleState.Small, QKonsoleState.Full, QKonsoleState.Closed, QKonsoleState.Small, QKonsoleState.Closed },
+                    observed);
             }
             finally
             {
