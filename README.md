@@ -9,6 +9,19 @@ Quake-style drop-down developer console for Unity (`6000.6+`) built on **UI Tool
    - `QKonsoleController`.
 2. Toggle in Play Mode with `` ` `` (small view), `` Shift+` `` (full view), or `Esc` (close).
 
+## Controlling open/close from code
+
+By default, `useDefaultHotkey` is enabled (`` ` `` / `` Shift+` `` via Input System `Keyboard.current`). To drive the console from your own `InputAction` or UI button instead, uncheck **Use Default Hotkey** in the Inspector (or set `console.UseDefaultHotkey = false`) and call:
+
+```csharp
+console.Open();            // small view
+console.Open(full: true);  // full view
+console.Close();
+console.ToggleSmall();
+console.ToggleFull();
+console.SetState(QKonsoleState.Full);
+```
+
 ## Registering commands and variables
 
 ```csharp

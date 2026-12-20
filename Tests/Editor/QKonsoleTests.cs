@@ -111,5 +111,40 @@ namespace Stalis.QKonsole.Editor.Tests
             Assert.AreEqual(1, called);
             Assert.IsNull(shell.IssuedErrorMessage);
         }
+
+        [Test]
+        public void QKonsoleController_ProgrammaticOpenCloseToggle_WorkWithoutDefaultHotkey()
+        {
+            var go = new UnityEngine.GameObject("QKonsoleTestGO");
+            try
+            {
+                var console = go.AddComponent<QKonsoleController>();
+                Assert.IsTrue(console.UseDefaultHotkey);
+                console.UseDefaultHotkey = false;
+                Assert.IsFalse(console.UseDefaultHotkey);
+                Assert.IsFalse(console.IsOpen);
+                Assert.AreEqual(QKonsoleState.Closed, console.State);
+
+                console.Open();
+                Assert.IsTrue(console.IsOpen);
+                Assert.AreEqual(QKonsoleState.Small, console.State);
+
+                console.Open(full: true);
+                Assert.AreEqual(QKonsoleState.Full, console.State);
+
+                console.ToggleFull();
+                Assert.IsFalse(console.IsOpen);
+
+                console.ToggleSmall();
+                Assert.AreEqual(QKonsoleState.Small, console.State);
+
+                console.Close();
+                Assert.IsFalse(console.IsOpen);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }

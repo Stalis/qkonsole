@@ -26,6 +26,7 @@ namespace Stalis.QKonsole
         private const string FullClassName = "is-full";
 
         [Header("Console")]
+        [SerializeField] private bool useDefaultHotkey = true;
         [SerializeField] private Key toggleKey = Key.Backquote;
         [SerializeField] [Min(16)] private int bufferSize = 256;
         [SerializeField] private bool mirrorUnityLogs = true;
@@ -51,6 +52,13 @@ namespace Stalis.QKonsole
 
         public VisualElement Root { get; private set; }
         public QKonsoleState State => _state;
+        public bool IsOpen => _state != QKonsoleState.Closed;
+
+        public bool UseDefaultHotkey
+        {
+            get => useDefaultHotkey;
+            set => useDefaultHotkey = value;
+        }
         public CommandLog Buffer
         {
             get
@@ -117,14 +125,21 @@ namespace Stalis.QKonsole
 
         private void Update()
         {
-            var keyboard = Keyboard.current;
-            if (keyboard != null && keyboard[toggleKey].wasPressedThisFrame)
+            if (useDefaultHotkey)
             {
-                bool shiftHeld = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
-                if (shiftHeld)
-                    ToggleFull();
-                else
-                    ToggleSmall();
+                var keyboard = Keyboard.current;
+                if (keyboard != null && keyboard[toggleKey].wasPressedThisFrame)
+                {
+                    bool wasClosed = _state == QKonsoleState.Closed;
+                    bool shiftHeld = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
+                    if (shiftHeld)
+                        ToggleFull();
+                    else
+                        ToggleSmall();
+
+                    if (wasClosed && _state != QKonsoleState.Closed && toggleKey == Key.Backquote)
+                        _suppressNextBackquoteChar = true;
+                }
             }
 
             if (_state != QKonsoleState.Closed && Root != null)
@@ -187,6 +202,16 @@ namespace Stalis.QKonsole
                 _autocomplete.Register(cvar.Key);
         }
 
+        public void Open(bool full = false)
+        {
+            SetState(full ? QKonsoleState.Full : QKonsoleState.Small);
+        }
+
+        public void Close()
+        {
+            SetState(QKonsoleState.Closed);
+        }
+
         public void ToggleSmall()
         {
             SetState(_state == QKonsoleState.Small ? QKonsoleState.Closed : QKonsoleState.Small);
@@ -199,15 +224,14 @@ namespace Stalis.QKonsole
 
         public void SetState(QKonsoleState newState)
         {
+            EnsureCoreInitialized();
+
             if (_state == newState)
                 return;
 
-            bool wasClosed = _state == QKonsoleState.Closed;
             _state = newState;
 
-            if (_state != QKonsoleState.Closed && wasClosed)
-                _suppressNextBackquoteChar = true;
-            else if (_state == QKonsoleState.Closed)
+            if (_state == QKonsoleState.Closed)
                 _suppressNextBackquoteChar = false;
 
             ApplyStateVisuals();
