@@ -1,0 +1,113 @@
+name: Validate Package
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate UPM package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate package.json, asmdef, uxml, and meta files
+        run: |
+          python3 - << 'EOF'
+          import json
+          import os
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          errors = []
+          root = Path(".")
+
+          # 1. Validate package.json
+          pkg_path = root / "package.json"
+          try:
+              pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+          except Exception as exc:
+              errors.append(f"package.json: invalid JSON ({exc})")
+              pkg = None
+
+          if pkg is not None:
+              for key in ("name", "version", "displayName", "unity", "license", "dependencies"):
+                  if key not in pkg or not pkg[key]:
+                      errors.append(f"package.json: missing or empty required field '{key}'")
+              version = str(pkg.get("version", ""))
+              if not re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?", version):
+                  errors.append(f"package.json: invalid semver version '{version}'")
+
+          # 2. Validate .asmdef files
+          for asmdef in sorted(root.rglob("*.asmdef")):
+              try:
+                  json.loads(asmdef.read_text(encoding="utf-8"))
+              except Exception as exc:
+                  errors.append(f"{asmdef}: invalid JSON ({exc})")
+
+          # 3. Validate .uxml files
+          for uxml in sorted(root.rglob("*.uxml")):
+              try:
+                  ET.parse(uxml)
+              except Exception as exc:
+                  errors.append(f"{uxml}: invalid XML ({exc})")
+
+          # 4. Validate Unity .meta files (skip hidden dirs/files and *~ folders)
+          def is_ignored(rel: Path) -> bool:
+              return any(part.startswith(".") or part.endswith("~") for part in rel.parts)
+
+          for dirpath, dirnames, filenames in os.walk(root):
+              dirnames[:] = [d for d in dirnames if not d.startswith(".") and not d.endswith("~")]
+              base = Path(dirpath)
+              for d in dirnames:
+                  target = base / d
+                  rel = target.relative_to(root)
+                  if not is_ignored(rel) and not Path(str(target) + ".meta").exists():
+                      errors.append(f"{rel}: missing .meta file")
+              for f in filenames:
+                  if f.startswith(".") or f.endswith("~"):
+                      continue
+                  target = base / f
+                  rel = target.relative_to(root)
+                  if f.endswith(".meta"):
+                      original = Path(str(target)[:-5])
+                      if not original.exists():
+                          errors.append(f"{rel}: orphan .meta file (missing {original.name})")
+                  else:
+                      if not Path(str(target) + ".meta").exists():
+                          errors.append(f"{rel}: missing .meta file")
+
+          if errors:
+              for err in errors:
+                  print(f"::error::{err}")
+              sys.exit(1)
+
+          print("Package validation passed.")
+          EOF
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

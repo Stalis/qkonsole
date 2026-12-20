@@ -100,6 +100,18 @@ namespace Stalis.QKonsole.Editor.Tests
         }
 
         [Test]
+        public void CommandAutocomplete_CompleteFromCandidates_PreservesDollarAndSorts()
+        {
+            var ac = new CommandAutocomplete();
+            string text = "echo $ti";
+            int width = 0;
+            string[] matches = ac.Complete(ref text, ref width, new[] { "time_step", "time_scale", "TIME_SCALE", "help" });
+
+            CollectionAssert.AreEqual(new[] { "time_scale", "time_step" }, matches);
+            Assert.AreEqual("echo $time_s", text);
+        }
+
+        [Test]
         public void CommandLog_EnforcesMaxCapacityAndTracksVersionAndClearCount()
         {
             var log = new CommandLog(2);
@@ -305,6 +317,75 @@ namespace Stalis.QKonsole.Editor.Tests
 
             shell.RunCommand("get");
             Assert.IsNotNull(shell.IssuedErrorMessage);
+        }
+
+        [Test]
+        public void QKonsoleBuiltinCommands_HistoryListsAndClears()
+        {
+            var lines = new List<string>();
+            var log = new CommandLog(32);
+            var history = new CommandHistory(8);
+            var shell = new CommandShell((_, msg) => lines.Add(msg));
+            QKonsoleBuiltinCommands.Register(shell, log, history: history);
+
+            shell.RunCommand("history");
+            Assert.AreEqual("History is empty.", lines[lines.Count - 1]);
+
+            history.Push("help");
+            history.Push("set rate 2");
+            lines.Clear();
+            shell.RunCommand("history");
+            Assert.IsNull(shell.IssuedErrorMessage);
+            CollectionAssert.AreEqual(new[] { "  1  help", "  2  set rate 2" }, lines);
+
+            shell.RunCommand("history bogus");
+            Assert.IsNotNull(shell.IssuedErrorMessage);
+
+            shell.RunCommand("history clear");
+            Assert.IsNull(shell.IssuedErrorMessage);
+            Assert.AreEqual(0, history.Count);
+        }
+
+        [Test]
+        public void QKonsoleController_ContextAwareAutocompleteAndReleaseFlag()
+        {
+            var go = new UnityEngine.GameObject("QKonsoleAutocompleteTestGO");
+            try
+            {
+                var console = go.AddComponent<QKonsoleController>();
+                Assert.IsTrue(console.DisableInReleaseBuilds);
+                console.DisableInReleaseBuilds = false;
+                Assert.IsFalse(console.DisableInReleaseBuilds);
+
+                console.RegisterCVar("my_cvar", () => "1", _ => null);
+                console.Shell.SetVariable("my_var", "42");
+
+                var setCandidates = new List<string>(console.GetAutocompleteCandidates("set my"));
+                CollectionAssert.Contains(setCandidates, "my_cvar");
+                CollectionAssert.Contains(setCandidates, "my_var");
+                CollectionAssert.DoesNotContain(setCandidates, "HELP");
+
+                var getCandidates = new List<string>(console.GetAutocompleteCandidates("get my"));
+                CollectionAssert.Contains(getCandidates, "my_cvar");
+                CollectionAssert.Contains(getCandidates, "my_var");
+
+                var dollarCandidates = new List<string>(console.GetAutocompleteCandidates("print $my"));
+                CollectionAssert.Contains(dollarCandidates, "my_cvar");
+                CollectionAssert.Contains(dollarCandidates, "my_var");
+
+                var helpCandidates = new List<string>(console.GetAutocompleteCandidates("help he"));
+                CollectionAssert.Contains(helpCandidates, "HELP");
+                CollectionAssert.DoesNotContain(helpCandidates, "my_var");
+
+                var historyCandidates = new List<string>(console.GetAutocompleteCandidates("history c"));
+                CollectionAssert.AreEqual(new[] { "clear" }, historyCandidates);
+
+                Assert.IsNull(console.GetAutocompleteCandidates("he"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
         }
 
         [Test]

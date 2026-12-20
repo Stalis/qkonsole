@@ -5,6 +5,16 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-20
+
+### Added
+- Clickable stack trace expand/collapse on log entries that carry a `StackTrace`, plus selectable/copyable text on log lines and stack traces.
+- Log level filter toggles (`LOG`, `WARN`, `ERR`, `SHELL`) and text filter field in the console toolbar.
+- Context-aware `Tab` autocomplete (`help` completes commands, `set`/`get` and `$name` complete CVars and runtime shell variables, `history` completes `clear`).
+- Built-in `history` command (`history` lists numbered entries, `history clear` clears history) and `CommandHistory.Items`.
+- `disableInReleaseBuilds` guard (enabled by default) that disables QKonsole and its `PanelRenderer` in non-Development player builds.
+- Added `repository` and `documentationUrl` to `package.json` and documented pinned Git tag installation (`#v0.3.0`).
+
 ## [0.2.0] - 2026-12-20
 
 ### Added
