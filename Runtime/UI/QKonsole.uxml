@@ -1,0 +1,20 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:Style src="QKonsole.uss" />
+    <ui:VisualElement name="console-root" class="console-root" picking-mode="Ignore">
+        <ui:VisualElement name="console-panel" class="console-panel" picking-mode="Ignore">
+            <ui:VisualElement class="console-header" picking-mode="Ignore">
+                <ui:Label class="console-title" text="QKONSOLE" picking-mode="Ignore" />
+                <ui:Label class="console-hint" text="TAB autocomplete  ·  ↑↓ history  ·  SHIFT+` expand  ·  ` / ESC close" picking-mode="Ignore" />
+            </ui:VisualElement>
+
+            <ui:ScrollView name="console-log-scroll" class="console-log-scroll" vertical-scroller-visibility="Auto" horizontal-scroller-visibility="Hidden">
+                <ui:VisualElement name="console-log-container" class="console-log-container" />
+            </ui:ScrollView>
+
+            <ui:VisualElement class="console-input-row">
+                <ui:Label class="console-caret" text="&gt;" picking-mode="Ignore" />
+                <ui:TextField name="console-input" class="console-input" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>
