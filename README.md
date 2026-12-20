@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="Documentation~/banner.png" alt="QKonsole — Quake-style drop-down dev console for Unity UI Toolkit" width="100%" />
+</p>
+
 # QKonsole
 
 Quake-style drop-down developer console for Unity (`6000.6+`) built on **UI Toolkit + `PanelRenderer`** and the **Input System**.
