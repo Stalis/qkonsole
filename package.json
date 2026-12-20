@@ -1,6 +1,6 @@
 {
   "name": "com.stalis.qkonsole",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "QKonsole",
   "description": "Modern UIToolkit Dev Console for Unity",
   "unity": "6000.6",
