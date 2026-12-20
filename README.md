@@ -163,6 +163,6 @@ Contributions are welcome. If you want to fix a bug or add a feature, please ope
 
 Licensed under the [BSD 3-Clause License](LICENSE).
 
-## Attribution
+## Acknowledgements
 
-Core shell, log buffer, history, autocomplete, and `[RegisterCommand]` attribute are adapted from [`stillwwater/command_terminal`](https://github.com/stillwwater/command_terminal) (MIT License, Copyright (c) 2018 Lucas).
+Thanks to [`stillwwater/command_terminal`](https://github.com/stillwwater/command_terminal) — the core shell, log buffer, history, autocomplete, and `[RegisterCommand]` attribute are adapted from that project (MIT License, Copyright (c) 2018 Lucas).
