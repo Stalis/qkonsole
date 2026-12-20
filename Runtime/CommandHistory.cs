@@ -1,4 +1,5 @@
 // Adapted from stillwwater/command_terminal (MIT License, Copyright (c) 2018 Lucas).
+using System;
 using System.Collections.Generic;
 
 namespace Stalis.QKonsole
@@ -6,9 +7,15 @@ namespace Stalis.QKonsole
     public sealed class CommandHistory
     {
         private readonly List<string> _history = new List<string>();
+        private readonly int _maxItems;
         private int _position;
 
         public int Count => _history.Count;
+
+        public CommandHistory(int maxItems = 128)
+        {
+            _maxItems = Math.Max(1, maxItems);
+        }
 
         public void Push(string commandString)
         {
@@ -17,7 +24,11 @@ namespace Stalis.QKonsole
 
             string trimmed = commandString.Trim();
             if (_history.Count == 0 || _history[_history.Count - 1] != trimmed)
+            {
                 _history.Add(trimmed);
+                if (_history.Count > _maxItems)
+                    _history.RemoveAt(0);
+            }
 
             _position = _history.Count;
         }

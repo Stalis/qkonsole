@@ -1,6 +1,5 @@
 using System;
 using System.Reflection;
-using System.Text;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
@@ -30,17 +29,20 @@ namespace Stalis.QKonsole
         [SerializeField] private Key toggleKey = Key.Backquote;
         [SerializeField] private bool unlockCursorWhenOpen = true;
         [SerializeField] [Min(16)] private int bufferSize = 256;
+        [SerializeField] [Min(1)] private int historySize = 128;
         [SerializeField] private bool mirrorUnityLogs = true;
         [SerializeField] private string welcomeMessage = "QKonsole ready. Type 'help' for commands.";
 
         private PanelRenderer _panelRenderer;
         private VisualElement _consoleRoot;
         private VisualElement _consolePanel;
+        private Label _hintLabel;
         private ScrollView _logScrollView;
         private VisualElement _logContainer;
         private TextField _inputField;
         private VisualElement _textInputElement;
         private IVisualElementScheduledItem _focusSchedule;
+        private IVisualElementScheduledItem _scrollSchedule;
 
         private CommandLog _log;
         private CommandShell _shell;
@@ -49,7 +51,8 @@ namespace Stalis.QKonsole
 
         private int _uiVersion = -1;
         private int _renderedLogVersion = -1;
-        private bool _suppressNextBackquoteChar;
+        private int _renderedClearCount = -1;
+        private int _suppressHotkeyFrame = -1;
         private bool _pendingScrollToBottom;
         private bool _hasSavedCursorState;
         private CursorLockMode _savedCursorLockState;
@@ -65,7 +68,21 @@ namespace Stalis.QKonsole
         public bool UseDefaultHotkey
         {
             get => useDefaultHotkey;
-            set => useDefaultHotkey = value;
+            set
+            {
+                useDefaultHotkey = value;
+                UpdateHintText();
+            }
+        }
+
+        public Key ToggleKey
+        {
+            get => toggleKey;
+            set
+            {
+                toggleKey = value;
+                UpdateHintText();
+            }
         }
 
         public bool UnlockCursorWhenOpen
@@ -73,6 +90,7 @@ namespace Stalis.QKonsole
             get => unlockCursorWhenOpen;
             set => unlockCursorWhenOpen = value;
         }
+
         public CommandLog Buffer
         {
             get
@@ -123,7 +141,15 @@ namespace Stalis.QKonsole
                 _panelRenderer = GetComponent<PanelRenderer>();
 
             if (_panelRenderer)
+            {
+                if (_panelRenderer.panelSettings == null)
+                    Debug.LogError("[QKonsole] PanelRenderer.panelSettings is not assigned. Assign a PanelSettings asset (or use GameObject > UI > QKonsole).", this);
+
+                if (_panelRenderer.visualTreeAsset == null)
+                    Debug.LogError("[QKonsole] PanelRenderer.visualTreeAsset is not assigned. Assign Packages/com.stalis.qkonsole/Runtime/UI/QKonsole.uxml (or use GameObject > UI > QKonsole).", this);
+
                 _panelRenderer.RegisterUIReloadCallback(OnUIReload);
+            }
 
             if (mirrorUnityLogs)
                 Application.logMessageReceived += HandleUnityLog;
@@ -131,8 +157,13 @@ namespace Stalis.QKonsole
 
         private void OnDisable()
         {
+            if (_state != QKonsoleState.Closed)
+                SetState(QKonsoleState.Closed);
+
             _focusSchedule?.Pause();
             _focusSchedule = null;
+            _scrollSchedule?.Pause();
+            _scrollSchedule = null;
 
             if (_hasSavedCursorState)
                 RestoreCursorState();
@@ -145,20 +176,22 @@ namespace Stalis.QKonsole
 
         private void Update()
         {
+            if (_suppressHotkeyFrame >= 0 && Time.frameCount > _suppressHotkeyFrame + 1)
+                _suppressHotkeyFrame = -1;
+
             if (useDefaultHotkey)
             {
                 var keyboard = Keyboard.current;
                 if (keyboard != null && keyboard[toggleKey].wasPressedThisFrame)
                 {
-                    bool wasClosed = _state == QKonsoleState.Closed;
                     bool shiftHeld = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
                     if (shiftHeld)
                         ToggleFull();
                     else
                         ToggleSmall();
 
-                    if (wasClosed && _state != QKonsoleState.Closed && toggleKey == Key.Backquote)
-                        _suppressNextBackquoteChar = true;
+                    if (_state != QKonsoleState.Closed)
+                        _suppressHotkeyFrame = Time.frameCount;
                 }
             }
 
@@ -168,7 +201,7 @@ namespace Stalis.QKonsole
                     RefreshLogView();
 
                 if (_pendingScrollToBottom)
-                    ScrollLogToBottom();
+                    ScheduleScrollToBottom();
             }
         }
 
@@ -182,15 +215,26 @@ namespace Stalis.QKonsole
         {
             EnsureCoreInitialized();
             _shell.AddCommand(name, proc, minArgs, maxArgs, help, hint);
+            if (!string.IsNullOrEmpty(_shell.IssuedErrorMessage))
+                Log(TerminalLogType.Error, _shell.IssuedErrorMessage);
             RebuildAutocomplete();
+        }
+
+        public bool UnregisterCommand(string name)
+        {
+            if (_shell == null)
+                return false;
+
+            bool removed = _shell.UnregisterCommand(name);
+            if (removed)
+                RebuildAutocomplete();
+            return removed;
         }
 
         public void RegisterCommandsFromAssembly(Assembly assembly)
         {
             EnsureCoreInitialized();
             _shell.RegisterCommandsFromAssembly(assembly);
-            if (!string.IsNullOrEmpty(_shell.IssuedErrorMessage))
-                Log(TerminalLogType.Error, _shell.IssuedErrorMessage);
             RebuildAutocomplete();
         }
 
@@ -254,7 +298,7 @@ namespace Stalis.QKonsole
             bool isOpen = _state != QKonsoleState.Closed;
 
             if (!isOpen)
-                _suppressNextBackquoteChar = false;
+                _suppressHotkeyFrame = -1;
 
             if (unlockCursorWhenOpen && Application.isPlaying)
             {
@@ -276,6 +320,7 @@ namespace Stalis.QKonsole
             else
             {
                 _focusSchedule?.Pause();
+                _scrollSchedule?.Pause();
                 ClearConsoleFocus();
             }
 
@@ -321,6 +366,7 @@ namespace Stalis.QKonsole
             {
                 _consoleRoot = null;
                 _consolePanel = null;
+                _hintLabel = null;
                 _logScrollView = null;
                 _logContainer = null;
                 _inputField = null;
@@ -330,15 +376,36 @@ namespace Stalis.QKonsole
 
             _consoleRoot = Root.Q<VisualElement>("console-root") ?? Root;
             _consolePanel = Root.Q<VisualElement>("console-panel");
+            _hintLabel = Root.Q<Label>("console-hint");
             _logScrollView = Root.Q<ScrollView>("console-log-scroll");
             _logContainer = Root.Q<VisualElement>("console-log-container");
             _inputField = Root.Q<TextField>("console-input");
             _textInputElement = _inputField?.Q("unity-text-input");
 
+            if (_logContainer == null || _inputField == null)
+                Debug.LogWarning("[QKonsole] Required UXML elements ('console-log-container' and/or 'console-input') were not found in visualTreeAsset.", this);
+
             BindInputCallbacks();
+            UpdateHintText();
             _renderedLogVersion = -1;
+            _renderedClearCount = -1;
             ApplyStateVisuals();
             RefreshLogView();
+        }
+
+        private void UpdateHintText()
+        {
+            if (_hintLabel == null)
+                return;
+
+            if (!useDefaultHotkey)
+            {
+                _hintLabel.text = "TAB autocomplete  ·  ↑↓ history  ·  ESC close";
+                return;
+            }
+
+            string keyLabel = toggleKey == Key.Backquote ? "`" : toggleKey.ToString().ToUpperInvariant();
+            _hintLabel.text = $"TAB autocomplete  ·  ↑↓ history  ·  SHIFT+{keyLabel} expand  ·  {keyLabel} / ESC close";
         }
 
         private void BindInputCallbacks()
@@ -365,13 +432,10 @@ namespace Stalis.QKonsole
 
         private void OnLogGeometryChanged(GeometryChangedEvent evt)
         {
-            if (!_pendingScrollToBottom || _state == QKonsoleState.Closed || _logScrollView == null)
+            if (!_pendingScrollToBottom || _state == QKonsoleState.Closed)
                 return;
 
-            _pendingScrollToBottom = false;
-            var scroller = _logScrollView.verticalScroller;
-            if (scroller != null)
-                _logScrollView.scrollOffset = new Vector2(0f, scroller.highValue);
+            ScrollToBottomNow();
         }
 
         private void EnsureCoreInitialized()
@@ -380,93 +444,15 @@ namespace Stalis.QKonsole
                 return;
 
             _log = new CommandLog(bufferSize);
-            _history = new CommandHistory();
+            _history = new CommandHistory(historySize);
             _autocomplete = new CommandAutocomplete();
             _shell = new CommandShell(Log);
 
-            RegisterBuiltinCommands();
+            QKonsoleBuiltinCommands.Register(_shell, _log);
             RebuildAutocomplete();
 
             if (!string.IsNullOrEmpty(welcomeMessage))
                 Log(TerminalLogType.ShellMessage, welcomeMessage);
-        }
-
-        private void RegisterBuiltinCommands()
-        {
-            _shell.AddCommand(
-                "clear",
-                _ => _log.Clear(),
-                minArgs: 0,
-                maxArgs: 0,
-                help: "Clear console output");
-
-            _shell.AddCommand(
-                "help",
-                HandleHelpCommand,
-                minArgs: 0,
-                maxArgs: 1,
-                help: "List commands or inspect a command",
-                hint: "help [command]");
-
-            _shell.AddCommand(
-                "print",
-                args => Log(TerminalLogType.ShellMessage, CommandShell.JoinArguments(args)),
-                minArgs: 0,
-                maxArgs: -1,
-                help: "Print a message to the console",
-                hint: "print <text>");
-
-            _shell.AddCommand(
-                "set",
-                _shell.ExecuteSetCommand,
-                minArgs: 0,
-                maxArgs: -1,
-                help: "List, read, or set console variables",
-                hint: "set [variable] [value]");
-
-            _shell.AddCommand(
-                "quit",
-                _ =>
-                {
-#if UNITY_EDITOR
-                    UnityEditor.EditorApplication.isPlaying = false;
-#else
-                    Application.Quit();
-#endif
-                },
-                minArgs: 0,
-                maxArgs: 0,
-                help: "Exit play mode or quit application");
-        }
-
-        private void HandleHelpCommand(CommandArg[] args)
-        {
-            if (args.Length == 0)
-            {
-                Log(TerminalLogType.ShellMessage, "Commands:");
-                foreach (var kv in _shell.Commands)
-                    Log(TerminalLogType.ShellMessage, $"  {kv.Key.ToLowerInvariant()}  —  {kv.Value.Help}");
-
-                if (_shell.CVars.Count > 0)
-                {
-                    Log(TerminalLogType.ShellMessage, "Variables (use 'set <name> <value>'):");
-                    foreach (var kv in _shell.CVars)
-                        Log(TerminalLogType.ShellMessage, $"  {kv.Value.Name}  —  {kv.Value.Help}");
-                }
-                return;
-            }
-
-            string key = args[0].String.ToUpperInvariant();
-            if (!_shell.Commands.TryGetValue(key, out var info))
-            {
-                _shell.IssueErrorMessage("Command '{0}' not found.", args[0].String);
-                return;
-            }
-
-            if (string.IsNullOrEmpty(info.Hint))
-                Log(TerminalLogType.ShellMessage, info.Help);
-            else
-                Log(TerminalLogType.ShellMessage, $"{info.Help}\n  Usage: {info.Hint}");
         }
 
         private void ApplyStateVisuals()
@@ -564,15 +550,21 @@ namespace Stalis.QKonsole
                 return;
             }
 
-            if (!_suppressNextBackquoteChar)
+            if (_suppressHotkeyFrame < 0 || Time.frameCount > _suppressHotkeyFrame + 1)
                 return;
 
-            _suppressNextBackquoteChar = false;
-            if (evt.newValue != null && (evt.newValue.EndsWith("`") || evt.newValue.EndsWith("ё") || evt.newValue.EndsWith("Ё")))
+            string prev = evt.previousValue ?? string.Empty;
+            string next = evt.newValue ?? string.Empty;
+            if (next.Length == prev.Length + 1 && next.StartsWith(prev, StringComparison.Ordinal))
             {
-                string cleaned = evt.newValue.Substring(0, evt.newValue.Length - 1);
-                _inputField.SetValueWithoutNotify(cleaned);
-                MoveCaretToEnd();
+                char inserted = next[next.Length - 1];
+                bool isBackquoteAlias = toggleKey == Key.Backquote && (inserted == '`' || inserted == 'ё' || inserted == 'Ё');
+                if (Time.frameCount == _suppressHotkeyFrame || isBackquoteAlias)
+                {
+                    _suppressHotkeyFrame = -1;
+                    _inputField.SetValueWithoutNotify(prev);
+                    MoveCaretToEnd();
+                }
             }
         }
 
@@ -585,11 +577,17 @@ namespace Stalis.QKonsole
                 return;
             }
 
-            if (useDefaultHotkey && toggleKey == Key.Backquote && evt.keyCode == KeyCode.BackQuote)
+            if (useDefaultHotkey)
             {
-                evt.StopPropagation();
-                evt.StopImmediatePropagation();
-                return;
+                var keyboard = Keyboard.current;
+                bool hotkeyPressed = (keyboard != null && keyboard[toggleKey].wasPressedThisFrame)
+                    || (toggleKey == Key.Backquote && evt.keyCode == KeyCode.BackQuote);
+                if (hotkeyPressed)
+                {
+                    evt.StopPropagation();
+                    evt.StopImmediatePropagation();
+                    return;
+                }
             }
 
             switch (evt.keyCode)
@@ -639,11 +637,7 @@ namespace Stalis.QKonsole
 
             if (matches.Length > 1)
             {
-                var sb = new StringBuilder();
-                for (int i = 0; i < matches.Length; i++)
-                    sb.Append(matches[i].PadRight(formatWidth + 3));
-
-                Log(TerminalLogType.ShellMessage, sb.ToString());
+                Log(TerminalLogType.ShellMessage, string.Join("   ", matches));
                 RefreshLogView();
                 _pendingScrollToBottom = true;
             }
@@ -664,35 +658,59 @@ namespace Stalis.QKonsole
             if (_logContainer == null || _log == null)
                 return;
 
-            _renderedLogVersion = _log.Version;
-            _logContainer.Clear();
+            if (_renderedLogVersion == _log.Version && _renderedClearCount == _log.ClearCount)
+                return;
 
             var logs = _log.Logs;
-            for (int i = 0; i < logs.Count; i++)
+            int delta = _log.Version - _renderedLogVersion;
+            bool canAppendIncrementally = _renderedLogVersion >= 0
+                && _renderedClearCount == _log.ClearCount
+                && delta > 0
+                && delta < logs.Count
+                && _logContainer.childCount > 0;
+
+            _renderedLogVersion = _log.Version;
+            _renderedClearCount = _log.ClearCount;
+
+            if (canAppendIncrementally)
             {
-                var item = logs[i];
-                var label = new Label(item.Message);
-                label.AddToClassList("console-log-line");
-                label.AddToClassList(GetLogClassName(item.Type));
-                _logContainer.Add(label);
+                int overflow = _logContainer.childCount + delta - logs.Count;
+                for (int i = 0; i < overflow; i++)
+                    _logContainer.RemoveAt(0);
+
+                for (int i = logs.Count - delta; i < logs.Count; i++)
+                    _logContainer.Add(CreateLogLabel(logs[i]));
+                return;
             }
+
+            _logContainer.Clear();
+            for (int i = 0; i < logs.Count; i++)
+                _logContainer.Add(CreateLogLabel(logs[i]));
         }
 
-        private void ScrollLogToBottom()
+        private static Label CreateLogLabel(LogItem item)
+        {
+            var label = new Label(item.Message);
+            label.AddToClassList("console-log-line");
+            label.AddToClassList(GetLogClassName(item.Type));
+            return label;
+        }
+
+        private void ScheduleScrollToBottom()
         {
             if (_logScrollView == null)
                 return;
 
-            _logScrollView.schedule.Execute(() =>
-            {
-                if (_logScrollView == null)
-                    return;
+            _scrollSchedule?.Pause();
+            _scrollSchedule = _logScrollView.schedule.Execute(ScrollToBottomNow);
+        }
 
-                var scroller = _logScrollView.verticalScroller;
-                if (scroller != null)
-                    _logScrollView.scrollOffset = new Vector2(0f, scroller.highValue);
-                _pendingScrollToBottom = false;
-            });
+        private void ScrollToBottomNow()
+        {
+            _pendingScrollToBottom = false;
+            var scroller = _logScrollView?.verticalScroller;
+            if (scroller != null)
+                _logScrollView.scrollOffset = new Vector2(0f, scroller.highValue);
         }
 
         private void HandleUnityLog(string message, string stackTrace, LogType type)

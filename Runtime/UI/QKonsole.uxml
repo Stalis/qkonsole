@@ -4,7 +4,7 @@
         <ui:VisualElement name="console-panel" class="console-panel" picking-mode="Ignore">
             <ui:VisualElement class="console-header" picking-mode="Ignore">
                 <ui:Label class="console-title" text="QKONSOLE" picking-mode="Ignore" />
-                <ui:Label class="console-hint" text="TAB autocomplete  ·  ↑↓ history  ·  SHIFT+` expand  ·  ` / ESC close" picking-mode="Ignore" />
+                <ui:Label name="console-hint" class="console-hint" text="TAB autocomplete  ·  ↑↓ history  ·  SHIFT+` expand  ·  ` / ESC close" picking-mode="Ignore" />
             </ui:VisualElement>
 
             <ui:ScrollView name="console-log-scroll" class="console-log-scroll" vertical-scroller-visibility="Auto" horizontal-scroller-visibility="Hidden">
