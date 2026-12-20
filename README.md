@@ -14,9 +14,26 @@ Quake-style drop-down developer console for Unity (`6000.6+`) built on **UI Tool
 
 ## Install
 
-In Unity: **Window → Package Manager → + → Add package from git URL…** (or **Add package from disk…** pointing at `package.json`).
+In Unity: **Window → Package Manager → + → Add package from git URL…**:
+
+```text
+https://github.com/Stalis/qkonsole.git#v0.3.0
+```
+
+(Or use **Add package from disk…** pointing at `package.json`.)
 
 An example script is available under **Samples → Quick Start** in Package Manager.
+
+## Release build safety
+
+`disableInReleaseBuilds` is **enabled by default** (`true`). In non-Development player builds (`!Application.isEditor && !Debug.isDebugBuild`), QKonsole automatically disables itself and its `PanelRenderer` so developer commands are not shipped to players. Uncheck **Disable In Release Builds** in the Inspector if you intentionally want it active in release builds.
+
+## Features
+
+- **Log filters & search:** toggle `LOG`, `WARN`, `ERR`, and `SHELL` buttons or filter text from the toolbar.
+- **Stack traces & copy:** log lines and stack traces are selectable for copying; click any log line with a stack trace to expand/collapse it.
+- **Context-aware autocomplete (`Tab`):** completes commands for `help`, CVars and runtime shell variables for `set`/`get` and `$name`, and `clear` for `history`.
+- **Command history (`history` / `↑↓`):** run `history` to list entered commands or `history clear` to clear them.
 
 ## Setup
 

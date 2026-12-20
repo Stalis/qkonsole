@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -23,8 +24,11 @@ namespace Stalis.QKonsole
     {
         private const string OpenClassName = "is-open";
         private const string FullClassName = "is-full";
+        private const string ActiveFilterClassName = "is-active";
+        private const string ExpandedClassName = "is-expanded";
 
         [Header("Console")]
+        [SerializeField] [Tooltip("Disable QKonsole in non-Development player builds.")] private bool disableInReleaseBuilds = true;
         [SerializeField] private bool useDefaultHotkey = true;
         [SerializeField] private Key toggleKey = Key.Backquote;
         [SerializeField] private bool unlockCursorWhenOpen = true;
@@ -37,6 +41,11 @@ namespace Stalis.QKonsole
         private VisualElement _consoleRoot;
         private VisualElement _consolePanel;
         private Label _hintLabel;
+        private Button _filterLogBtn;
+        private Button _filterWarningBtn;
+        private Button _filterErrorBtn;
+        private Button _filterShellBtn;
+        private TextField _searchField;
         private ScrollView _logScrollView;
         private VisualElement _logContainer;
         private TextField _inputField;
@@ -57,6 +66,11 @@ namespace Stalis.QKonsole
         private bool _hasSavedCursorState;
         private CursorLockMode _savedCursorLockState;
         private bool _savedCursorVisible;
+        private bool _showLog = true;
+        private bool _showWarning = true;
+        private bool _showError = true;
+        private bool _showShell = true;
+        private string _searchText = string.Empty;
         private QKonsoleState _state = QKonsoleState.Closed;
 
         public event Action<QKonsoleState> OnStateChanged;
@@ -64,6 +78,12 @@ namespace Stalis.QKonsole
         public VisualElement Root { get; private set; }
         public QKonsoleState State => _state;
         public bool IsOpen => _state != QKonsoleState.Closed;
+
+        public bool DisableInReleaseBuilds
+        {
+            get => disableInReleaseBuilds;
+            set => disableInReleaseBuilds = value;
+        }
 
         public bool UseDefaultHotkey
         {
@@ -127,18 +147,42 @@ namespace Stalis.QKonsole
             }
         }
 
+        private bool IsBlockedInCurrentBuild()
+        {
+            return disableInReleaseBuilds && !Application.isEditor && !Debug.isDebugBuild;
+        }
+
+        private bool IsFilterActive =>
+            !_showLog || !_showWarning || !_showError || !_showShell || !string.IsNullOrEmpty(_searchText);
+
         private void Awake()
         {
             _panelRenderer = GetComponent<PanelRenderer>();
+            if (IsBlockedInCurrentBuild())
+            {
+                enabled = false;
+                if (_panelRenderer)
+                    _panelRenderer.enabled = false;
+                return;
+            }
+
             EnsureCoreInitialized();
         }
 
         private void OnEnable()
         {
-            EnsureCoreInitialized();
-
             if (!_panelRenderer)
                 _panelRenderer = GetComponent<PanelRenderer>();
+
+            if (IsBlockedInCurrentBuild())
+            {
+                enabled = false;
+                if (_panelRenderer)
+                    _panelRenderer.enabled = false;
+                return;
+            }
+
+            EnsureCoreInitialized();
 
             if (_panelRenderer)
             {
@@ -266,6 +310,49 @@ namespace Stalis.QKonsole
                 _autocomplete.Register(cvar.Key);
         }
 
+        public IEnumerable<string> GetAutocompleteCandidates(string input)
+        {
+            EnsureCoreInitialized();
+            string text = input ?? string.Empty;
+            int lastSpace = text.LastIndexOf(' ');
+            string lastWord = lastSpace < 0 ? text : text.Substring(lastSpace + 1);
+
+            if (lastWord.StartsWith("$", StringComparison.Ordinal))
+                return GetVariableAndCVarNames();
+
+            if (lastSpace < 0)
+                return null;
+
+            string trimmed = text.TrimStart();
+            int firstSpace = trimmed.IndexOf(' ');
+            if (firstSpace < 0)
+                return null;
+
+            string firstToken = trimmed.Substring(0, firstSpace).ToLowerInvariant();
+            string afterFirst = trimmed.Substring(firstSpace + 1);
+            if (afterFirst.TrimStart().IndexOf(' ') >= 0)
+                return null;
+
+            return firstToken switch
+            {
+                "help" => _shell.Commands.Keys,
+                "set" => GetVariableAndCVarNames(),
+                "get" => GetVariableAndCVarNames(),
+                "history" => new[] { "clear" },
+                _ => null
+            };
+        }
+
+        private IEnumerable<string> GetVariableAndCVarNames()
+        {
+            var names = new List<string>(_shell.CVars.Count + _shell.Variables.Count);
+            foreach (var kv in _shell.CVars)
+                names.Add(kv.Value.Name);
+            foreach (var key in _shell.Variables.Keys)
+                names.Add(key.ToLowerInvariant());
+            return names;
+        }
+
         public void Open(bool full = false)
         {
             SetState(full ? QKonsoleState.Full : QKonsoleState.Small);
@@ -367,6 +454,11 @@ namespace Stalis.QKonsole
                 _consoleRoot = null;
                 _consolePanel = null;
                 _hintLabel = null;
+                _filterLogBtn = null;
+                _filterWarningBtn = null;
+                _filterErrorBtn = null;
+                _filterShellBtn = null;
+                _searchField = null;
                 _logScrollView = null;
                 _logContainer = null;
                 _inputField = null;
@@ -377,6 +469,11 @@ namespace Stalis.QKonsole
             _consoleRoot = Root.Q<VisualElement>("console-root") ?? Root;
             _consolePanel = Root.Q<VisualElement>("console-panel");
             _hintLabel = Root.Q<Label>("console-hint");
+            _filterLogBtn = Root.Q<Button>("console-filter-log");
+            _filterWarningBtn = Root.Q<Button>("console-filter-warning");
+            _filterErrorBtn = Root.Q<Button>("console-filter-error");
+            _filterShellBtn = Root.Q<Button>("console-filter-shell");
+            _searchField = Root.Q<TextField>("console-search");
             _logScrollView = Root.Q<ScrollView>("console-log-scroll");
             _logContainer = Root.Q<VisualElement>("console-log-container");
             _inputField = Root.Q<TextField>("console-input");
@@ -385,7 +482,14 @@ namespace Stalis.QKonsole
             if (_logContainer == null || _inputField == null)
                 Debug.LogWarning("[QKonsole] Required UXML elements ('console-log-container' and/or 'console-input') were not found in visualTreeAsset.", this);
 
+            if (_searchField != null)
+            {
+                _searchField.textEdition.placeholder = "Filter...";
+                _searchField.SetValueWithoutNotify(_searchText);
+            }
+
             BindInputCallbacks();
+            UpdateFilterButtonStates();
             UpdateHintText();
             _renderedLogVersion = -1;
             _renderedClearCount = -1;
@@ -416,6 +520,16 @@ namespace Stalis.QKonsole
                 _inputField.RegisterValueChangedCallback(OnInputValueChanged);
             }
 
+            if (_filterLogBtn != null)
+                _filterLogBtn.clicked += OnToggleFilterLog;
+            if (_filterWarningBtn != null)
+                _filterWarningBtn.clicked += OnToggleFilterWarning;
+            if (_filterErrorBtn != null)
+                _filterErrorBtn.clicked += OnToggleFilterError;
+            if (_filterShellBtn != null)
+                _filterShellBtn.clicked += OnToggleFilterShell;
+
+            _searchField?.RegisterValueChangedCallback(OnSearchValueChanged);
             _logContainer?.RegisterCallback<GeometryChangedEvent>(OnLogGeometryChanged);
         }
 
@@ -427,7 +541,63 @@ namespace Stalis.QKonsole
                 _inputField.UnregisterValueChangedCallback(OnInputValueChanged);
             }
 
+            if (_filterLogBtn != null)
+                _filterLogBtn.clicked -= OnToggleFilterLog;
+            if (_filterWarningBtn != null)
+                _filterWarningBtn.clicked -= OnToggleFilterWarning;
+            if (_filterErrorBtn != null)
+                _filterErrorBtn.clicked -= OnToggleFilterError;
+            if (_filterShellBtn != null)
+                _filterShellBtn.clicked -= OnToggleFilterShell;
+
+            _searchField?.UnregisterValueChangedCallback(OnSearchValueChanged);
             _logContainer?.UnregisterCallback<GeometryChangedEvent>(OnLogGeometryChanged);
+        }
+
+        private void OnToggleFilterLog()
+        {
+            _showLog = !_showLog;
+            ApplyFilterChange();
+        }
+
+        private void OnToggleFilterWarning()
+        {
+            _showWarning = !_showWarning;
+            ApplyFilterChange();
+        }
+
+        private void OnToggleFilterError()
+        {
+            _showError = !_showError;
+            ApplyFilterChange();
+        }
+
+        private void OnToggleFilterShell()
+        {
+            _showShell = !_showShell;
+            ApplyFilterChange();
+        }
+
+        private void OnSearchValueChanged(ChangeEvent<string> evt)
+        {
+            _searchText = (evt.newValue ?? string.Empty).Trim();
+            _renderedLogVersion = -1;
+            RefreshLogView();
+        }
+
+        private void ApplyFilterChange()
+        {
+            UpdateFilterButtonStates();
+            _renderedLogVersion = -1;
+            RefreshLogView();
+        }
+
+        private void UpdateFilterButtonStates()
+        {
+            _filterLogBtn?.EnableInClassList(ActiveFilterClassName, _showLog);
+            _filterWarningBtn?.EnableInClassList(ActiveFilterClassName, _showWarning);
+            _filterErrorBtn?.EnableInClassList(ActiveFilterClassName, _showError);
+            _filterShellBtn?.EnableInClassList(ActiveFilterClassName, _showShell);
         }
 
         private void OnLogGeometryChanged(GeometryChangedEvent evt)
@@ -448,7 +618,7 @@ namespace Stalis.QKonsole
             _autocomplete = new CommandAutocomplete();
             _shell = new CommandShell(Log);
 
-            QKonsoleBuiltinCommands.Register(_shell, _log);
+            QKonsoleBuiltinCommands.Register(_shell, _log, history: _history);
             RebuildAutocomplete();
 
             if (!string.IsNullOrEmpty(welcomeMessage))
@@ -482,6 +652,12 @@ namespace Stalis.QKonsole
                 _inputField.focusable = isOpen;
             }
 
+            if (_searchField != null)
+            {
+                _searchField.SetEnabled(isOpen);
+                _searchField.focusable = isOpen;
+            }
+
             if (_textInputElement != null)
                 _textInputElement.focusable = isOpen;
 
@@ -493,6 +669,7 @@ namespace Stalis.QKonsole
         {
             _textInputElement?.Blur();
             _inputField?.Blur();
+            _searchField?.Blur();
 
             if (Root?.focusController?.focusedElement is VisualElement focused)
             {
@@ -630,7 +807,10 @@ namespace Stalis.QKonsole
         {
             string headText = _inputField.value ?? string.Empty;
             int formatWidth = 0;
-            string[] matches = _autocomplete.Complete(ref headText, ref formatWidth);
+            var candidates = GetAutocompleteCandidates(headText);
+            string[] matches = candidates != null
+                ? _autocomplete.Complete(ref headText, ref formatWidth, candidates)
+                : _autocomplete.Complete(ref headText, ref formatWidth);
 
             if (matches.Length > 0)
                 _inputField.SetValueWithoutNotify(headText);
@@ -663,7 +843,8 @@ namespace Stalis.QKonsole
 
             var logs = _log.Logs;
             int delta = _log.Version - _renderedLogVersion;
-            bool canAppendIncrementally = _renderedLogVersion >= 0
+            bool canAppendIncrementally = !IsFilterActive
+                && _renderedLogVersion >= 0
                 && _renderedClearCount == _log.ClearCount
                 && delta > 0
                 && delta < logs.Count
@@ -679,21 +860,63 @@ namespace Stalis.QKonsole
                     _logContainer.RemoveAt(0);
 
                 for (int i = logs.Count - delta; i < logs.Count; i++)
-                    _logContainer.Add(CreateLogLabel(logs[i]));
+                    _logContainer.Add(CreateLogElement(logs[i]));
                 return;
             }
 
             _logContainer.Clear();
             for (int i = 0; i < logs.Count; i++)
-                _logContainer.Add(CreateLogLabel(logs[i]));
+            {
+                if (IsLogVisible(logs[i]))
+                    _logContainer.Add(CreateLogElement(logs[i]));
+            }
         }
 
-        private static Label CreateLogLabel(LogItem item)
+        private bool IsLogVisible(LogItem item)
+        {
+            bool typeAllowed = item.Type switch
+            {
+                TerminalLogType.Message => _showLog,
+                TerminalLogType.Warning => _showWarning,
+                TerminalLogType.Error => _showError,
+                TerminalLogType.Assert => _showError,
+                TerminalLogType.Exception => _showError,
+                _ => _showShell
+            };
+
+            if (!typeAllowed)
+                return false;
+
+            if (string.IsNullOrEmpty(_searchText))
+                return true;
+
+            return item.Message.IndexOf(_searchText, StringComparison.OrdinalIgnoreCase) >= 0
+                || item.StackTrace.IndexOf(_searchText, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static VisualElement CreateLogElement(LogItem item)
         {
             var label = new Label(item.Message);
+            label.selection.isSelectable = true;
             label.AddToClassList("console-log-line");
             label.AddToClassList(GetLogClassName(item.Type));
-            return label;
+
+            if (string.IsNullOrEmpty(item.StackTrace))
+                return label;
+
+            var entry = new VisualElement();
+            entry.AddToClassList("console-log-entry");
+
+            label.AddToClassList("has-stacktrace");
+            var stackLabel = new Label(item.StackTrace.TrimEnd());
+            stackLabel.selection.isSelectable = true;
+            stackLabel.AddToClassList("console-log-stacktrace");
+
+            label.RegisterCallback<ClickEvent>(_ => stackLabel.ToggleInClassList(ExpandedClassName));
+
+            entry.Add(label);
+            entry.Add(stackLabel);
+            return entry;
         }
 
         private void ScheduleScrollToBottom()

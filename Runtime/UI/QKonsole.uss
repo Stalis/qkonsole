@@ -89,6 +89,117 @@
     padding-right: 0;
 }
 
+.console-toolbar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: var(--console-pad-x);
+    padding-right: var(--console-pad-x);
+    padding-top: 5px;
+    padding-bottom: 5px;
+    background-color: var(--console-header-bg);
+    border-bottom-width: 1px;
+    border-bottom-color: var(--console-border);
+    flex-shrink: 0;
+}
+
+.console-filter-group {
+    flex-direction: row;
+    align-items: center;
+}
+
+.console-filter-btn {
+    font-size: 11px;
+    -unity-font-style: bold;
+    letter-spacing: 0.8px;
+    color: var(--console-text-muted);
+    background-color: rgba(255, 255, 255, 0.04);
+    border-width: 1px;
+    border-color: var(--console-border);
+    border-radius: 3px;
+    padding-left: 8px;
+    padding-right: 8px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    margin-left: 0;
+    margin-right: 6px;
+    margin-top: 0;
+    margin-bottom: 0;
+    opacity: 0.5;
+}
+
+.console-filter-btn.is-active {
+    color: var(--console-text);
+    background-color: rgba(255, 255, 255, 0.10);
+    opacity: 1;
+}
+
+.console-filter-warning.is-active {
+    color: var(--console-warning);
+    border-color: var(--console-warning);
+}
+
+.console-filter-error.is-active {
+    color: var(--console-error);
+    border-color: var(--console-error);
+}
+
+.console-filter-shell.is-active {
+    color: var(--console-shell);
+    border-color: var(--console-shell);
+}
+
+.console-search {
+    width: 220px;
+    margin-left: 12px;
+    margin-right: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+.console-search > .unity-base-field__input {
+    background-color: var(--console-input-bg);
+    border-width: 1px;
+    border-color: var(--console-border);
+    border-radius: 3px;
+    color: var(--console-text);
+    font-size: 12px;
+    padding-left: 6px;
+    padding-right: 6px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    --unity-cursor-color: var(--console-accent);
+}
+
+.console-log-entry {
+    flex-direction: column;
+}
+
+.console-log-line.has-stacktrace {
+    cursor: link;
+}
+
+.console-log-stacktrace {
+    display: none;
+    font-size: 12px;
+    white-space: normal;
+    color: var(--console-text-muted);
+    background-color: rgba(0, 0, 0, 0.25);
+    border-left-width: 2px;
+    border-left-color: var(--console-border);
+    padding-left: 10px;
+    padding-right: 8px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    margin-left: 4px;
+    margin-top: 2px;
+    margin-bottom: 6px;
+}
+
+.console-log-stacktrace.is-expanded {
+    display: flex;
+}
+
 .console-log-scroll {
     flex-grow: 1;
     flex-shrink: 1;

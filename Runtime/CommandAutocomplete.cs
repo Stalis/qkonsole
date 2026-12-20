@@ -28,21 +28,41 @@ namespace Stalis.QKonsole
 
         public string[] Complete(ref string text, ref int formatWidth)
         {
+            return Complete(ref text, ref formatWidth, _knownWords);
+        }
+
+        public string[] Complete(ref string text, ref int formatWidth, IEnumerable<string> candidates)
+        {
             string input = text ?? string.Empty;
             string partialWord = EatLastWord(input, out string prefix).ToLowerInvariant();
 
-            _buffer.Clear();
-            for (int i = 0; i < _knownWords.Count; i++)
+            bool preserveDollar = partialWord.Length > 0 && partialWord[0] == '$';
+            if (preserveDollar)
             {
-                string known = _knownWords[i];
-                if (!known.StartsWith(partialWord))
-                    continue;
-
-                _buffer.Add(known);
-                if (known.Length > formatWidth)
-                    formatWidth = known.Length;
+                prefix += "$";
+                partialWord = partialWord.Substring(1);
             }
 
+            _buffer.Clear();
+            if (candidates != null)
+            {
+                var seen = new HashSet<string>();
+                foreach (var candidate in candidates)
+                {
+                    if (string.IsNullOrWhiteSpace(candidate))
+                        continue;
+
+                    string known = candidate.Trim().ToLowerInvariant();
+                    if (!known.StartsWith(partialWord) || !seen.Add(known))
+                        continue;
+
+                    _buffer.Add(known);
+                    if (known.Length > formatWidth)
+                        formatWidth = known.Length;
+                }
+            }
+
+            _buffer.Sort(System.StringComparer.OrdinalIgnoreCase);
             string[] completions = _buffer.ToArray();
             _buffer.Clear();
 

@@ -7,6 +7,16 @@
                 <ui:Label name="console-hint" class="console-hint" text="TAB autocomplete  ·  ↑↓ history  ·  SHIFT+` expand  ·  ` / ESC close" picking-mode="Ignore" />
             </ui:VisualElement>
 
+            <ui:VisualElement class="console-toolbar">
+                <ui:VisualElement class="console-filter-group">
+                    <ui:Button name="console-filter-log" class="console-filter-btn is-active" text="LOG" />
+                    <ui:Button name="console-filter-warning" class="console-filter-btn console-filter-warning is-active" text="WARN" />
+                    <ui:Button name="console-filter-error" class="console-filter-btn console-filter-error is-active" text="ERR" />
+                    <ui:Button name="console-filter-shell" class="console-filter-btn console-filter-shell is-active" text="SHELL" />
+                </ui:VisualElement>
+                <ui:TextField name="console-search" class="console-search" />
+            </ui:VisualElement>
+
             <ui:ScrollView name="console-log-scroll" class="console-log-scroll" vertical-scroller-visibility="Auto" horizontal-scroller-visibility="Hidden">
                 <ui:VisualElement name="console-log-container" class="console-log-container" />
             </ui:ScrollView>

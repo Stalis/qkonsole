@@ -6,7 +6,7 @@ namespace Stalis.QKonsole
 {
     public static class QKonsoleBuiltinCommands
     {
-        public static void Register(CommandShell shell, CommandLog log, Action quitAction = null)
+        public static void Register(CommandShell shell, CommandLog log, Action quitAction = null, CommandHistory history = null)
         {
             if (shell == null)
                 return;
@@ -69,6 +69,43 @@ namespace Stalis.QKonsole
                 minArgs: 0,
                 maxArgs: 0,
                 help: "Exit play mode or quit application");
+
+            if (history != null)
+            {
+                shell.AddCommand(
+                    "history",
+                    args => HandleHistoryCommand(shell, history, args),
+                    minArgs: 0,
+                    maxArgs: 1,
+                    help: "Show or clear command history",
+                    hint: "history [clear]");
+            }
+        }
+
+        private static void HandleHistoryCommand(CommandShell shell, CommandHistory history, CommandArg[] args)
+        {
+            if (args.Length == 1)
+            {
+                if (string.Equals(args[0].String, "clear", StringComparison.OrdinalIgnoreCase))
+                {
+                    history.Clear();
+                    shell.WriteLog(TerminalLogType.ShellMessage, "History cleared.");
+                    return;
+                }
+
+                shell.IssueErrorMessage("Unknown history option '{0}'.\n  Usage: history [clear]", args[0].String);
+                return;
+            }
+
+            if (history.Count == 0)
+            {
+                shell.WriteLog(TerminalLogType.ShellMessage, "History is empty.");
+                return;
+            }
+
+            var items = history.Items;
+            for (int i = 0; i < items.Count; i++)
+                shell.WriteLog(TerminalLogType.ShellMessage, $"  {i + 1}  {items[i]}");
         }
 
         private static void HandleHelpCommand(CommandShell shell, CommandArg[] args)

@@ -11,6 +11,7 @@ namespace Stalis.QKonsole
         private int _position;
 
         public int Count => _history.Count;
+        public IReadOnlyList<string> Items => _history;
 
         public CommandHistory(int maxItems = 128)
         {
