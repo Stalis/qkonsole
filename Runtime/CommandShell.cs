@@ -338,6 +338,35 @@ namespace Stalis.QKonsole
             return new CommandArg(string.Empty, this);
         }
 
+        public void ExecuteGetCommand(CommandArg[] args)
+        {
+            if (args == null || args.Length == 0)
+            {
+                IssueErrorMessage("get requires exactly 1 argument\n  Usage: get <variable>");
+                return;
+            }
+
+            string rawName = args[0].String;
+            if (rawName.StartsWith("$"))
+            {
+                IssueErrorMessage("Variable name must not start with '$': '{0}'.", rawName);
+                return;
+            }
+
+            string key = rawName.ToUpperInvariant();
+            if (_cvars.TryGetValue(key, out var cvar))
+            {
+                string current = cvar.Getter != null ? cvar.Getter() : string.Empty;
+                WriteLog(TerminalLogType.ShellMessage, $"{cvar.Name} = {current}");
+                return;
+            }
+
+            if (_variables.TryGetValue(key, out var existing))
+                WriteLog(TerminalLogType.ShellMessage, $"{rawName.ToLowerInvariant()} = {existing}");
+            else
+                IssueErrorMessage("Unknown variable '{0}'. Type 'set' to list variables.", rawName);
+        }
+
         public void ExecuteSetCommand(CommandArg[] args)
         {
             if (args.Length == 0)
@@ -377,15 +406,14 @@ namespace Stalis.QKonsole
             }
 
             string key = rawName.ToUpperInvariant();
+            if (args.Length == 1)
+            {
+                ExecuteGetCommand(args);
+                return;
+            }
+
             if (_cvars.TryGetValue(key, out var cvar))
             {
-                if (args.Length == 1)
-                {
-                    string current = cvar.Getter != null ? cvar.Getter() : string.Empty;
-                    WriteLog(TerminalLogType.ShellMessage, $"{cvar.Name} = {current}");
-                    return;
-                }
-
                 string joined = JoinArguments(args, 1);
                 var valueArg = new CommandArg(joined, this);
                 IssuedErrorMessage = null;
@@ -401,15 +429,6 @@ namespace Stalis.QKonsole
 
                 string updated = cvar.Getter != null ? cvar.Getter() : joined;
                 WriteLog(TerminalLogType.ShellMessage, $"{cvar.Name} = {updated}");
-                return;
-            }
-
-            if (args.Length == 1)
-            {
-                if (_variables.TryGetValue(key, out var existing))
-                    WriteLog(TerminalLogType.ShellMessage, $"{rawName.ToLowerInvariant()} = {existing}");
-                else
-                    IssueErrorMessage("Unknown variable '{0}'. Type 'set' to list variables.", rawName);
                 return;
             }
 

@@ -280,6 +280,34 @@ namespace Stalis.QKonsole.Editor.Tests
         }
 
         [Test]
+        public void QKonsoleBuiltinCommands_GetReadsCVarAndVariableAndReportsUnknown()
+        {
+            var lines = new List<string>();
+            var log = new CommandLog(32);
+            var shell = new CommandShell((_, msg) => lines.Add(msg));
+            QKonsoleBuiltinCommands.Register(shell, log);
+            shell.RegisterCVar("rate", () => "2.5", _ => null, "Sample rate");
+            shell.SetVariable("player", "Alice");
+
+            shell.RunCommand("get rate");
+            Assert.IsNull(shell.IssuedErrorMessage);
+            Assert.AreEqual("rate = 2.5", lines[lines.Count - 1]);
+
+            shell.RunCommand("get player");
+            Assert.IsNull(shell.IssuedErrorMessage);
+            Assert.AreEqual("player = Alice", lines[lines.Count - 1]);
+
+            shell.RunCommand("get missing");
+            Assert.IsNotNull(shell.IssuedErrorMessage);
+
+            shell.RunCommand("get \"$rate\"");
+            Assert.IsNotNull(shell.IssuedErrorMessage);
+
+            shell.RunCommand("get");
+            Assert.IsNotNull(shell.IssuedErrorMessage);
+        }
+
+        [Test]
         public void QKonsoleController_ProgrammaticOpenCloseToggleAndCommandLifecycle()
         {
             var go = new UnityEngine.GameObject("QKonsoleTestGO");

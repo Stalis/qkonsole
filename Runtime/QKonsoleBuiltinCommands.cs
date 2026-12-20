@@ -35,6 +35,14 @@ namespace Stalis.QKonsole
                 hint: "print <text>");
 
             shell.AddCommand(
+                "get",
+                shell.ExecuteGetCommand,
+                minArgs: 1,
+                maxArgs: 1,
+                help: "Read a console variable",
+                hint: "get <variable>");
+
+            shell.AddCommand(
                 "set",
                 shell.ExecuteSetCommand,
                 minArgs: 0,
