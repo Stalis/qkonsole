@@ -2,81 +2,37 @@
   <img src="Documentation~/banner.png" alt="QKonsole — Quake-style drop-down dev console for Unity UI Toolkit" width="100%" />
 </p>
 
-<p align="center">
-  <a href="https://unity.com/"><img src="https://img.shields.io/badge/Unity-6000.6%2B-000000?logo=unity&logoColor=white" alt="Unity 6000.6+" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-BSD_3--Clause-F6BE4F" alt="BSD 3-Clause License" /></a>
-</p>
+# QKonsole
 
-Quake-style drop-down developer console for Unity built on **UI Toolkit (`PanelRenderer`)** and the **Input System**.
-
-## Features
-
-- Drop-down overlay with **Small** (`38%`) and **Full** (`74%`) heights and animated slide transitions.
-- Command shell with argument count validation, typed arguments (`Int`, `Float` with invariant culture, `Bool`), and `$variable` expansion.
-- Typed CVars (`RegisterCVar` / `UnregisterCVar`) and shell variables via `set`.
-- Command registration via delegates or `[RegisterCommand]` attribute scanning.
-- Command history (`↑` / `↓`) with consecutive deduplication and prefix autocomplete (`Tab`).
-- Unity log mirroring (`Application.logMessageReceived`) into a bounded buffer.
-- Customizable appearance via CSS variables in [`Runtime/UI/QKonsole.uss`](Runtime/UI/QKonsole.uss).
-- Optional default hotkey or full programmatic control.
+Quake-style drop-down developer console for Unity (`6000.6+`) built on **UI Toolkit + `PanelRenderer`** and the **Input System**.
 
 ## Requirements
 
-- Unity `6000.6` or newer
-- `com.unity.inputsystem` (Input System package)
-- UI Toolkit (`PanelRenderer` component)
+- Unity `6000.6+`
+- `com.unity.inputsystem` (declared in `package.json`, installed automatically by UPM)
+- **Active Input Handling** set to **Input System Package** or **Both**
 
-## Installation
+## Install
 
-Install via **Window > Package Manager > + > Add package from git URL…**:
+In Unity: **Window → Package Manager → + → Add package from git URL…** (or **Add package from disk…** pointing at `package.json`).
 
-```text
-https://github.com/Stalis/qkonsole.git
-```
-
-Or add it to your project's `Packages/manifest.json`:
-
-```json
-{
-  "dependencies": {
-    "com.stalis.qkonsole": "https://github.com/Stalis/qkonsole.git"
-  }
-}
-```
+An example script is available under **Samples → Quick Start** in Package Manager.
 
 ## Setup
 
-1. Create a GameObject in your scene and add:
+**Recommended:** Use **GameObject → UI → QKonsole**. This creates a GameObject with `PanelRenderer` (pre-assigned `QKonsole.uxml` and your project's `PanelSettings`, if one exists) and `QKonsoleController`.
+
+**Manual:**
+1. Add a GameObject to your scene with:
    - `PanelRenderer` referencing your `PanelSettings` asset and `Packages/com.stalis.qkonsole/Runtime/UI/QKonsole.uxml` (recommended `sortingOrder` higher than HUD, e.g. `100`).
    - `QKonsoleController`.
-2. Enter Play Mode and toggle the console with `` ` `` or `` Shift+` ``.
+2. Toggle in Play Mode with `` ` `` (small view), `` Shift+` `` (full view), or `Esc` (close).
 
-## Controls
+If `panelSettings`, `visualTreeAsset`, or required UXML elements are missing, QKonsole logs an explicit error/warning in the Unity Console.
 
-| Key | Action |
-| --- | --- |
-| `` ` `` | Toggle small view (configurable via `toggleKey`) |
-| `` Shift+` `` | Toggle full view |
-| `Esc` | Close console |
-| `Enter` | Execute command |
-| `Tab` | Autocomplete commands and CVars |
-| `↑` / `↓` | Navigate command history |
+## Controlling open/close from code
 
-## Built-in Commands
-
-| Command | Description |
-| --- | --- |
-| `help [command]` | List commands/variables or show usage for a command |
-| `clear` | Clear console output |
-| `print <text>` | Print a message to the console |
-| `set [variable] [value]` | List, read, or set CVars and shell variables |
-| `quit` | Exit Play Mode in the Editor or quit the application |
-
-## Usage
-
-### Controlling open/close from code
-
-By default, `useDefaultHotkey` is enabled (reads `Keyboard.current[toggleKey]` via Input System). To drive the console from your own `InputAction` or UI button instead, uncheck **Use Default Hotkey** in the Inspector (or set `console.UseDefaultHotkey = false`) and call:
+By default, `useDefaultHotkey` is enabled (`` ` `` / `` Shift+` `` via Input System `Keyboard.current`). To drive the console from your own `InputAction` or UI button instead, uncheck **Use Default Hotkey** in the Inspector (or set `console.UseDefaultHotkey = false`) and call:
 
 ```csharp
 console.Open();            // small view
@@ -87,20 +43,29 @@ console.ToggleFull();
 console.SetState(QKonsoleState.Full);
 ```
 
-### Registering CVars
+## Registering commands and variables
 
 ```csharp
+using System.Globalization;
 using Stalis.QKonsole;
 using UnityEngine;
 
 public class GameConsoleBridge : MonoBehaviour
 {
+    [SerializeField] private QKonsoleController console;
+
     private void OnEnable()
     {
-        var console = GetComponent<QKonsoleController>();
+        console.RegisterCommand(
+            "greet",
+            args => console.Log(TerminalLogType.ShellMessage, $"Hello, {CommandShell.JoinArguments(args)}!"),
+            minArgs: 1,
+            help: "Print a greeting",
+            hint: "greet <name>");
+
         console.RegisterCVar(
             "time_scale",
-            () => Time.timeScale.ToString("0.###"),
+            () => Time.timeScale.ToString("0.###", CultureInfo.InvariantCulture),
             arg =>
             {
                 float v = arg.Float;
@@ -111,58 +76,53 @@ public class GameConsoleBridge : MonoBehaviour
             },
             "Simulation time multiplier");
     }
-}
-```
 
-### Registering commands
-
-Register commands directly:
-
-```csharp
-console.RegisterCommand(
-    "ping",
-    args => console.Log(TerminalLogType.ShellMessage, "pong"),
-    minArgs: 0,
-    maxArgs: 0,
-    help: "Check console responsiveness");
-```
-
-Or annotate static `void(CommandArg[])` methods with `[RegisterCommand]` and scan the assembly:
-
-```csharp
-using Stalis.QKonsole;
-
-public static class MyCommands
-{
-    [RegisterCommand("greet", MinArgCount = 1, MaxArgCount = 1, Help = "Greet a user", Hint = "greet <name>")]
-    private static void GreetCommand(CommandArg[] args)
+    private void OnDisable()
     {
-        UnityEngine.Debug.Log($"Hello, {args[0].String}");
+        console.UnregisterCommand("greet");
+        console.UnregisterCVar("time_scale");
     }
 }
+```
 
-// During setup:
+You can also register static methods with `[RegisterCommand]`:
+
+```csharp
+[RegisterCommand("fps", Help = "Print current approximate FPS")]
+private static void FpsCommand(CommandArg[] args)
+{
+    float fps = Time.unscaledDeltaTime > 0f ? 1f / Time.unscaledDeltaTime : 0f;
+    Debug.Log($"FPS: {fps:0.#}");
+}
+
+// Call once at startup:
 console.RegisterCommandsFromAssembly(typeof(MyCommands).Assembly);
 ```
 
-### Theming
+Command input supports double-quoted strings (`print "hello world"`), tab/whitespace splitting, and `$name` expansion for both CVars and shell variables (`print $time_scale`).
 
-Override the custom properties declared on `.console-root` in [`Runtime/UI/QKonsole.uss`](Runtime/UI/QKonsole.uss) (`--console-bg`, `--console-accent`, `--console-height-small`, `--console-height-full`, etc.).
+## Theming
 
-## Contributing
+Override any CSS custom property on `.console-root` in your own stylesheet:
 
-Contributions are welcome. If you want to fix a bug or add a feature, please open a **pull request** with a clear description of the change.
+| Variable | Purpose |
+|---|---|
+| `--console-bg` | Panel background color |
+| `--console-header-bg` | Header bar background |
+| `--console-input-bg` | Input row background |
+| `--console-border` | Divider/border color |
+| `--console-accent` | Accent color (title, caret, border, cursor) |
+| `--console-text` | Default log text color |
+| `--console-text-muted` | Hint and `Debug.Log` text color |
+| `--console-shell` | Shell output text color |
+| `--console-input-text` | Input text and echoed command color |
+| `--console-warning` | Warning line color |
+| `--console-error` | Error / assert / exception line color |
+| `--console-height-small` | Height in Small mode (default `38%`) |
+| `--console-height-full` | Height in Full mode (default `74%`) |
 
-- Keep PRs focused on a single change.
-- Add or update unit tests in [`Tests/Editor/QKonsoleTests.cs`](Tests/Editor/QKonsoleTests.cs) when modifying core shell, log, history, autocomplete, or controller behavior.
-- For bugs and feature requests, please use the issue templates:
-  - [Bug report](https://github.com/Stalis/qkonsole/issues/new?template=bug_report.yml)
-  - [Feature request](https://github.com/Stalis/qkonsole/issues/new?template=feature_request.yml)
+## License & Attribution
 
-## License
+Licensed under the BSD 3-Clause License — see [LICENSE](LICENSE).
 
-Licensed under the [BSD 3-Clause License](LICENSE).
-
-## Acknowledgements
-
-Thanks to [`stillwwater/command_terminal`](https://github.com/stillwwater/command_terminal) — the core shell, log buffer, history, autocomplete, and `[RegisterCommand]` attribute are adapted from that project (MIT License, Copyright (c) 2018 Lucas).
+Core shell, log buffer, history, autocomplete, and `[RegisterCommand]` attribute are adapted from [`stillwwater/command_terminal`](https://github.com/stillwwater/command_terminal) (MIT License, Copyright (c) 2018 Lucas). Full MIT license text is included in [Third Party Notices.md](Third%20Party%20Notices.md).

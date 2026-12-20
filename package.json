@@ -4,6 +4,24 @@
   "displayName": "QKonsole",
   "description": "Modern UIToolkit Dev Console for Unity",
   "unity": "6000.6",
+  "license": "BSD-3-Clause",
+  "keywords": [
+    "console",
+    "terminal",
+    "developer",
+    "debug",
+    "uitoolkit"
+  ],
+  "dependencies": {
+    "com.unity.inputsystem": "1.20.2"
+  },
+  "samples": [
+    {
+      "displayName": "Quick Start",
+      "description": "Minimal example registering commands and CVars via code and [RegisterCommand].",
+      "path": "Samples~/QuickStart"
+    }
+  ],
   "author": {
     "name": "Stanislaw Babkin",
     "url": "https://github.com/Stalis"
